@@ -117,7 +117,7 @@ LICENSE README.md
 
 - [x] **Step 1: Failing tests:** `test_review_returns_one_per_fen_in_order` (the two mate-in-one FENs from Task 2 → `[mate 1, mate -1]`); `test_review_limits` (301 FENs → 400; one bad FEN among good ones → 400 naming its index).
 - [x] **Step 2: Run** → FAIL. **Step 3: Implement.** **Step 4: Run** → PASS.
-- [ ] **Step 5: Commit** "Review endpoint for whole games". Open PR 1 (Tasks 1–4) against `main`; body with `Leitstand-Item: lt-4yi8hb`; merge when CI is green.
+- [x] **Step 5: Commit** "Review endpoint for whole games". Open PR 1 (Tasks 1–4) against `main`; body with `Leitstand-Item: lt-4yi8hb`; merge when CI is green.
 
 ### Task 5: Maia-3
 
