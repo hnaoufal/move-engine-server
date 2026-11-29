@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from .limits import MAX_REVIEW_MS, to_limit
+from .maia3 import Maia3, NoLegalMoves
 from .pool import Disconnected, StockfishPool, TooBusy, parse_board, parse_moves
 
 
@@ -33,12 +34,19 @@ class SearchRequest(BaseModel):
 MAX_REVIEW_FENS = 300
 
 
+class Maia3Request(BaseModel):
+    fen: str
+    selfRating: int
+    opponentRating: int | None = None
+    searchMoves: list[str] | None = None
+
+
 class ReviewRequest(BaseModel):
     fens: list[str]
     movetimeMs: int = Field(300, ge=1)
 
 
-def create_app(pool: StockfishPool | None = None, maia=None) -> FastAPI:
+def create_app(pool: StockfishPool | None = None, maia: Maia3 | None = None) -> FastAPI:
     pool = pool or StockfishPool()
 
     @asynccontextmanager
@@ -74,6 +82,22 @@ def create_app(pool: StockfishPool | None = None, maia=None) -> FastAPI:
                                    device=device_of(request), background=is_background(request),
                                    disconnected=request.is_disconnected)
         return result.json()
+
+    @app.post("/engine/maia3")
+    async def maia3(req: Maia3Request):
+        if maia is None:
+            raise HTTPException(503, "Maia-3 is not loaded")
+        try:
+            board = parse_board(req.fen)
+            moves = parse_moves(board, req.searchMoves)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+        try:
+            policy, wdl = await asyncio.to_thread(
+                maia.run, board, req.selfRating, req.opponentRating or req.selfRating, moves)
+        except NoLegalMoves:
+            raise HTTPException(422, "no legal moves") from None
+        return {"policy": policy, "wdl": wdl}
 
     @app.post("/engine/review")
     async def review(req: ReviewRequest, request: Request):

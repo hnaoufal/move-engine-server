@@ -129,10 +129,10 @@ LICENSE README.md
 - ONNX inputs `tokens [1,64,12]`, `elo_self [1]`, `elo_oppo [1]`; outputs `logits_move [1,4352]`, `logits_value [1,3]` (loss, draw, win for side to move).
 - Request `{"fen", "selfRating": 600…2600, "opponentRating"?: = selfRating, "searchMoves"?}`; response `{"policy": [[uci, p], …] sorted desc, summing to 1 over legal (∩ searchMoves) moves, "wdl": {"win","draw","loss"}}` (side to move). Ratings clamped to 600…2600. 422 when no legal move; 503 when the model is not loaded.
 
-- [ ] **Step 1: Failing tests:** for every reference position: `tokens` non-zero cells == `active`; `move_index` == every `legal` index; for each rating in `ratings`: top-5 moves equal the reference order and probabilities within `1e-3`, `wdl` within `1e-3`. Plus `test_no_legal_moves_422` (checkmated FEN from Task 2) and `test_promotion_black_to_move` (FEN `8/8/8/8/8/8/p7/7K b - - 0 1` → policy contains `a2a1q`). Model-dependent tests use a session fixture that runs `scripts/fetch_model.py` (download + SHA-256 check into `~/.cache/move-engine/`).
-- [ ] **Step 2: Run** → FAIL. **Step 3: Implement** (softmax over legal moves only; WDL softmax mapping exactly as the app's `Maia3Engine.winDrawLoss`: `value[2]` win, `value[1]` draw, `value[0]` loss). ONNX session: `intra_op_num_threads=2`; inference in a thread (`asyncio.to_thread`) behind a lock.
-- [ ] **Step 4: Run** → PASS.
-- [ ] **Step 5: Commit** "Maia-3 endpoint (policy over legal moves + WDL)".
+- [x] **Step 1: Failing tests:** for every reference position: `tokens` non-zero cells == `active`; `move_index` == every `legal` index; for each rating in `ratings`: top-5 moves equal the reference order and probabilities within `1e-3`, `wdl` within `1e-3`. Plus `test_no_legal_moves_422` (checkmated FEN from Task 2) and `test_promotion_black_to_move` (FEN `8/8/8/8/8/8/p7/7K b - - 0 1` → policy contains `a2a1q`). Model-dependent tests use a session fixture that runs `scripts/fetch_model.py` (download + SHA-256 check into `~/.cache/move-engine/`).
+- [x] **Step 2: Run** → FAIL. **Step 3: Implement** (softmax over legal moves only; WDL softmax mapping exactly as the app's `Maia3Engine.winDrawLoss`: `value[2]` win, `value[1]` draw, `value[0]` loss). ONNX session: `intra_op_num_threads=2`; inference in a thread (`asyncio.to_thread`) behind a lock.
+- [x] **Step 4: Run** → PASS.
+- [x] **Step 5: Commit** "Maia-3 endpoint (policy over legal moves + WDL)".
 
 ### Task 6: Container, Quadlet, docs
 
