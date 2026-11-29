@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from .limits import MAX_REVIEW_MS, to_limit
 from .maia3 import Maia3, NoLegalMoves
-from .pool import Disconnected, StockfishPool, TooBusy, parse_board, parse_moves
+from .pool import Disconnected, EngineUnavailable, StockfishPool, TooBusy, parse_board, parse_moves
 
 
 def device_of(request: Request) -> str:
@@ -64,13 +64,19 @@ def create_app(pool: StockfishPool | None = None, maia: Maia3 | None = None) -> 
     async def busy(_: Request, __: TooBusy):
         return JSONResponse({"error": "busy"}, status_code=429)
 
+    @app.exception_handler(EngineUnavailable)
+    async def unavailable(_: Request, __: EngineUnavailable):
+        return JSONResponse({"error": "engine restarted, try again"}, status_code=503)
+
     @app.exception_handler(Disconnected)
     async def gone(_: Request, __: Disconnected):
         return JSONResponse({"error": "client went away"}, status_code=499)
 
     @app.get("/engine/health")
     async def health():
-        return {"ok": True, "stockfish": pool.version, "maia3": getattr(maia, "name", None)}
+        alive = pool.alive()
+        body = {"ok": alive > 0, "workers": alive, "stockfish": pool.version, "maia3": getattr(maia, "name", None)}
+        return JSONResponse(body, status_code=200 if alive else 503)
 
     @app.post("/engine/search")
     async def search(req: SearchRequest, request: Request):
@@ -112,9 +118,8 @@ def create_app(pool: StockfishPool | None = None, maia: Maia3 | None = None) -> 
                 raise HTTPException(400, f"position {i}: {e}") from None
         limit = to_limit(None, min(req.movetimeMs, MAX_REVIEW_MS), None)
         background = is_background(request)
-        async with pool.slot(device_of(request)):
-            results = await asyncio.gather(*(
-                pool.evaluate(board, limit, background, request.is_disconnected) for board in boards))
+        async with pool.slot(device_of(request), background):
+            results = await pool.evaluate_all(boards, limit, background, request.is_disconnected)
         return {"evaluations": [r.json() for r in results]}
 
     return app

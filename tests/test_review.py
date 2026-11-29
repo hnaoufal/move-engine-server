@@ -20,3 +20,17 @@ async def test_review_names_the_bad_fen(client):
     r = await client.post("/engine/review", json={"fens": [START, "hello"]})
     assert r.status_code == 400
     assert "1" in r.json()["detail"]
+
+
+async def test_review_leaves_a_worker_for_live_searches(client):
+    import asyncio
+    import time
+
+    review = asyncio.create_task(client.post("/engine/review", json={"fens": [START] * 12, "movetimeMs": 300},
+                                             headers={"X-Device": "a"}))
+    await asyncio.sleep(0.1)
+    start = time.monotonic()
+    r = await client.post("/engine/search", json={"fen": START, "movetimeMs": 100}, headers={"X-Device": "b"})
+    assert r.status_code == 200
+    assert time.monotonic() - start < 1.0
+    assert (await review).status_code == 200

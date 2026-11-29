@@ -11,6 +11,7 @@ Environment=ENGINE_WORKERS=4
 PodmanArgs=--cpus=4 --memory=2g
 HealthCmd=python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/engine/health')"
 HealthInterval=60s
+HealthOnFailure=kill
 
 [Service]
 Restart=always

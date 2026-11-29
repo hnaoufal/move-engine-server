@@ -13,7 +13,7 @@ moves (not plies) and negative when black mates.
 
 | Endpoint | Body | Answer |
 |---|---|---|
-| `GET /engine/health` | – | `{"ok": true, "stockfish": "Stockfish 19", "maia3": "maia3-5m.fp32.onnx"}` |
+| `GET /engine/health` | – | `{"ok": true, "workers": 4, "stockfish": "Stockfish 19", "maia3": "maia3-5m.fp32.onnx"}` (503 when no worker is alive) |
 | `POST /engine/search` | `{"fen", "skill"?: 0–20, "depth"?, "movetimeMs"?, "nodes"?, "searchMoves"?: [uci]}` | `{"bestMove", "cp", "mate", "pv": [uci]}` |
 | `POST /engine/review` | `{"fens": [fen, …] (≤ 300), "movetimeMs"?: 300}` | `{"evaluations": [ {as search}, … ]}` |
 | `POST /engine/maia3` | `{"fen", "selfRating", "opponentRating"?, "searchMoves"?}` | `{"policy": [[uci, p], …], "wdl": {"win", "draw", "loss"}}` |
@@ -24,7 +24,7 @@ curl -s -X POST localhost:8091/engine/search -H 'content-type: application/json'
 # {"bestMove":"a1a8","cp":null,"mate":1,"pv":["a1a8"]}
 ```
 
-Limits: a search runs at most 5 s (1 s when no limit is given), a review position at most 1 s.
+Limits: a search runs at most 5 s (1 s when no limit is given), a review position at most 1 s; a review uses at most all workers but one, so live searches never wait for a whole review. A device may hold 2 of its 3 slots with background requests.
 Each device (`X-Device` header, else the client address) has at most 3 requests in flight; a
 request that waits more than 10 s for a slot gets `429`. Requests with `X-Priority: background` run
 only when no other request waits. When the client disconnects, its search stops. Positions are
