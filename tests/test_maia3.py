@@ -1,6 +1,4 @@
 import json
-import subprocess
-import sys
 from pathlib import Path
 
 import chess
@@ -14,13 +12,6 @@ from engine_server.pool import StockfishPool
 
 ROOT = Path(__file__).parent.parent
 REFERENCE = json.loads((ROOT / "tests/fixtures/maia3-reference.json").read_text())
-
-
-@pytest.fixture(scope="session")
-def model_path() -> Path:
-    out = subprocess.run([sys.executable, "-I", str(ROOT / "scripts/fetch_model.py")],
-                         check=True, capture_output=True, text=True)
-    return Path(out.stdout.strip())
 
 
 @pytest.fixture(scope="session")

@@ -1,0 +1,19 @@
+# Quadlet unit: ~/.config/containers/systemd/move-engine.container (rootless, user move-engine).
+[Unit]
+Description=Move Companion engine server (Stockfish + Maia-3)
+After=network-online.target
+
+[Container]
+Image=localhost/move-engine:latest
+ContainerName=move-engine
+PublishPort=127.0.0.1:8091:8080
+Environment=ENGINE_WORKERS=4
+PodmanArgs=--cpus=4 --memory=2g
+HealthCmd=python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/engine/health')"
+HealthInterval=60s
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

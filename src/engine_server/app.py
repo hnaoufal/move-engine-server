@@ -58,6 +58,7 @@ def create_app(pool: StockfishPool | None = None, maia: Maia3 | None = None) -> 
             await pool.close()
 
     app = FastAPI(title="move-engine-server", lifespan=lifespan, docs_url=None, redoc_url=None)
+    app.state.maia = maia
 
     @app.exception_handler(TooBusy)
     async def busy(_: Request, __: TooBusy):
