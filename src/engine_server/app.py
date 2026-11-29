@@ -1,12 +1,13 @@
 """HTTP API: /engine/search, /engine/review, /engine/maia3, /engine/health."""
 
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from .limits import to_limit
+from .limits import MAX_REVIEW_MS, to_limit
 from .pool import Disconnected, StockfishPool, TooBusy, parse_board, parse_moves
 
 
@@ -27,6 +28,14 @@ class SearchRequest(BaseModel):
     movetimeMs: int | None = Field(None, ge=1)
     nodes: int | None = Field(None, ge=1)
     searchMoves: list[str] | None = None
+
+
+MAX_REVIEW_FENS = 300
+
+
+class ReviewRequest(BaseModel):
+    fens: list[str]
+    movetimeMs: int = Field(300, ge=1)
 
 
 def create_app(pool: StockfishPool | None = None, maia=None) -> FastAPI:
@@ -65,5 +74,22 @@ def create_app(pool: StockfishPool | None = None, maia=None) -> FastAPI:
                                    device=device_of(request), background=is_background(request),
                                    disconnected=request.is_disconnected)
         return result.json()
+
+    @app.post("/engine/review")
+    async def review(req: ReviewRequest, request: Request):
+        if not 1 <= len(req.fens) <= MAX_REVIEW_FENS:
+            raise HTTPException(400, f"send 1 to {MAX_REVIEW_FENS} positions")
+        boards = []
+        for i, fen in enumerate(req.fens):
+            try:
+                boards.append(parse_board(fen))
+            except ValueError as e:
+                raise HTTPException(400, f"position {i}: {e}") from None
+        limit = to_limit(None, min(req.movetimeMs, MAX_REVIEW_MS), None)
+        background = is_background(request)
+        async with pool.slot(device_of(request)):
+            results = await asyncio.gather(*(
+                pool.evaluate(board, limit, background, request.is_disconnected) for board in boards))
+        return {"evaluations": [r.json() for r in results]}
 
     return app

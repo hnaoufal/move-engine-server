@@ -5,6 +5,7 @@ import chess.engine
 MAX_SECONDS = 5.0
 DEFAULT_SECONDS = 1.0
 MAX_NODES = 5_000_000
+MAX_REVIEW_MS = 1000
 
 
 def to_limit(depth: int | None, movetime_ms: int | None, nodes: int | None) -> chess.engine.Limit:

@@ -37,6 +37,14 @@ def parse_moves(board: chess.Board, ucis: list[str] | None) -> list[chess.Move] 
     return [board.parse_uci(u) for u in ucis]
 
 
+def game_over(board: chess.Board) -> SearchResult | None:
+    """No legal move: mate 0 when checkmated, else a draw (cp 0)."""
+    if any(board.legal_moves):
+        return None
+    mated = board.is_checkmate()
+    return SearchResult(None, None if mated else 0, 0 if mated else None)
+
+
 class TooBusy(Exception):
     """The device already has MAX_PER_DEVICE requests in flight (HTTP 429)."""
 
@@ -87,11 +95,17 @@ class StockfishPool:
     async def search(self, board: chess.Board, skill: int, limit: chess.engine.Limit,
                      search_moves: list[chess.Move] | None = None, *, device: str = "",
                      background: bool = False, disconnected: Check = _never) -> SearchResult:
-        if not any(board.legal_moves):
-            mated = board.is_checkmate()
-            return SearchResult(None, None if mated else 0, 0 if mated else None)
+        if (over := game_over(board)) is not None:
+            return over
         async with self.slot(device):
             return await self.run(board, skill, limit, search_moves, background, disconnected)
+
+    async def evaluate(self, board: chess.Board, limit: chess.engine.Limit, background: bool,
+                       disconnected: Check = _never) -> SearchResult:
+        """Full-strength evaluation without device admission (a review holds one slot)."""
+        if (over := game_over(board)) is not None:
+            return over
+        return await self.run(board, 20, limit, None, background, disconnected)
 
     def slot(self, device: str) -> "_Slot":
         """Admission for one request of `device` (a review is one request with many runs)."""
