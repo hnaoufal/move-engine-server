@@ -79,20 +79,20 @@ LICENSE README.md
 - Produces: `to_limit(depth: int | None, movetime_ms: int | None, nodes: int | None) -> chess.engine.Limit` in `limits.py` (caps from Global Constraints).
 - Request JSON `search`: `{"fen", "skill"?: 0…20 = 20, "depth"?, "movetimeMs"?, "nodes"?, "searchMoves"?: [uci]}`. Response: `{"bestMove": uci|null, "cp": int|null, "mate": int|null, "pv": [uci]}`.
 
-- [ ] **Step 1: Failing tests** in `test_limits.py`: `to_limit(None, None, None) == Limit(time=1.0)`; `to_limit(None, 9000, None).time == 5.0`; `to_limit(20, None, None)` → `depth=20, time=5.0`; `to_limit(None, None, 10**8).nodes == 5_000_000`.
-- [ ] **Step 2: Failing tests** in `test_search.py`:
+- [x] **Step 1: Failing tests** in `test_limits.py`: `to_limit(None, None, None) == Limit(time=1.0)`; `to_limit(None, 9000, None).time == 5.0`; `to_limit(20, None, None)` → `depth=20, time=5.0`; `to_limit(None, None, 10**8).nodes == 5_000_000`.
+- [x] **Step 2: Failing tests** in `test_search.py`:
   - `test_mate_in_one_white`: FEN `6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1`, movetime 300 → `bestMove == "a1a8"`, `mate == 1`.
-  - `test_score_is_white_view_when_black_to_move`: FEN `6K1/5PPP/8/8/8/8/8/r5k1 b - - 0 1` → `bestMove == "a1a8"`, `mate == -1`.
+  - `test_score_is_white_view_when_black_to_move`: FEN `r5k1/8/8/8/8/8/5PPP/6K1 b - - 0 1` → `bestMove == "a8a1"`, `mate == -1`.
   - `test_search_moves_restricts`: start position, `searchMoves: ["a2a3"]` → `bestMove == "a2a3"`.
   - `test_illegal_search_move_is_400`: `searchMoves: ["e2e5"]` → 400.
   - `test_bad_fen_is_400`: `fen: "hello"` → 400; `fen: "8/8/8/8/8/8/8/8 w - - 0 1"` → 400.
   - `test_checkmated_position`: FEN `7k/6Q1/6K1/8/8/8/8/8 b - - 0 1` → 200, `bestMove is None`, `mate == 0`.
   - `test_chess960_castling`: a Shredder-FEN 960 start (`bqnb1rkr/pp3ppp/3ppn2/2p5/5P2/P2P4/NPP1P1PP/BQ1BNRKR w HFhf - 2 9`) → 200 and `bestMove` is legal in `chess.Board(fen, chess960=True)`.
   - `test_low_skill_still_legal`: start position, `skill: 0` → legal move.
-- [ ] **Step 3: Run** `uv run pytest tests/test_limits.py tests/test_search.py -v` → FAIL.
-- [ ] **Step 4: Implement** `to_limit`; `StockfishPool` with N workers from `chess.engine.popen_uci(STOCKFISH_PATH)`, each configured `Threads=1, Hash=32`; per search set `Skill Level` (skip when unchanged); board from FEN with `chess960` = castling rights not standard (`chess.Board(fen, chess960=True)` then `board.chess960 = not board.has_chess960_castling_rights() or ...` — use: parse with `chess960=True`, set `chess960 = board.has_chess960_castling_rights()`); validate with `board.is_valid()`; use `engine.analysis(board, limit, root_moves=...)`, take last info with `score`, `result.wait()` for bestmove; score via `info["score"].white()`; mate 0 when `board.is_checkmate()`. Routes validate and map `ValueError` → 400.
-- [ ] **Step 5: Run** → PASS.
-- [ ] **Step 6: Commit** "Search endpoint on a Stockfish pool".
+- [x] **Step 3: Run** `uv run pytest tests/test_limits.py tests/test_search.py -v` → FAIL.
+- [x] **Step 4: Implement** `to_limit`; `StockfishPool` with N workers from `chess.engine.popen_uci(STOCKFISH_PATH)`, each configured `Threads=1, Hash=32`; per search set `Skill Level` (skip when unchanged); board from FEN with `chess960` = castling rights not standard (`chess.Board(fen, chess960=True)` then `board.chess960 = not board.has_chess960_castling_rights() or ...` — use: parse with `chess960=True`, set `chess960 = board.has_chess960_castling_rights()`); validate with `board.is_valid()`; use `engine.analysis(board, limit, root_moves=...)`, take last info with `score`, `result.wait()` for bestmove; score via `info["score"].white()`; mate 0 when `board.is_checkmate()`. Routes validate and map `ValueError` → 400.
+- [x] **Step 5: Run** → PASS.
+- [x] **Step 6: Commit** "Search endpoint on a Stockfish pool".
 
 ### Task 3: Stop on disconnect, device limits, priorities
 
