@@ -100,14 +100,14 @@ LICENSE README.md
 
 **Interfaces:** `search(..., disconnected=...)` polls `disconnected()` every 100 ms and calls `analysis.stop()`; route passes `request.is_disconnected`. Headers `X-Device`, `X-Priority`.
 
-- [ ] **Step 1: Failing tests** (pool-level, 1 worker, no HTTP):
+- [x] **Step 1: Failing tests** (pool-level, 1 worker, no HTTP):
   - `test_disconnect_frees_worker`: start a `movetime 5000` search whose `disconnected` returns True after 200 ms; a second search (movetime 100) on the same 1-worker pool completes within 1.5 s of the first starting.
   - `test_device_limit_429`: pool with 1 worker and `slot_wait=0.5`; 3 long searches for device "a" in flight, a 4th for "a" raises `TooBusy` after ~0.5 s, while one for device "b" queues normally.
   - `test_user_before_background`: 1 worker busy; queue a background then a user search; the user search starts first (record start order).
-- [ ] **Step 2: Run** → FAIL.
-- [ ] **Step 3: Implement:** a worker queue that hands a free worker to the oldest waiting **user** request, else the oldest background one; per-device `asyncio.Semaphore(3)`-like counter with `slot_wait` (default 10 s) → `TooBusy` → route returns 429 `{"error":"busy"}`. Device key: `X-Device` header (max 64 chars) else `request.client.host`.
-- [ ] **Step 4: Run** `uv run pytest -v` → all PASS.
-- [ ] **Step 5: Commit** "Pool: stop on disconnect, per-device limit, user before background".
+- [x] **Step 2: Run** → FAIL.
+- [x] **Step 3: Implement:** a worker queue that hands a free worker to the oldest waiting **user** request, else the oldest background one; per-device `asyncio.Semaphore(3)`-like counter with `slot_wait` (default 10 s) → `TooBusy` → route returns 429 `{"error":"busy"}`. Device key: `X-Device` header (max 64 chars) else `request.client.host`.
+- [x] **Step 4: Run** `uv run pytest -v` → all PASS.
+- [x] **Step 5: Commit** "Pool: stop on disconnect, per-device limit, user before background".
 
 ### Task 4: Whole-game review
 

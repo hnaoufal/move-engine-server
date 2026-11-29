@@ -66,3 +66,23 @@ async def test_score_and_pv_present(client):
     body = r.json()
     assert body["cp"] is not None and body["mate"] is None
     assert body["pv"][0] == body["bestMove"]
+
+
+async def test_busy_device_gets_429():
+    import asyncio
+
+    from asgi_lifespan import LifespanManager
+    from httpx import ASGITransport, AsyncClient
+
+    from engine_server.app import create_app
+    from engine_server.pool import StockfishPool
+
+    app = create_app(pool=StockfishPool(workers=1, slot_wait=0.3))
+    async with LifespanManager(app) as m, AsyncClient(transport=ASGITransport(app=m.app), base_url="http://t") as c:
+        long = {"fen": START, "movetimeMs": 1500}
+        held = [asyncio.create_task(c.post("/engine/search", json=long, headers={"X-Device": "a"}))
+                for _ in range(3)]
+        await asyncio.sleep(0.1)
+        r = await c.post("/engine/search", json=long, headers={"X-Device": "a"})
+        assert r.status_code == 429
+        await asyncio.gather(*held)
