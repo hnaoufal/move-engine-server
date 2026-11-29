@@ -1,0 +1,95 @@
+"""HTTP API: /engine/search, /engine/review, /engine/maia3, /engine/health."""
+
+import asyncio
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+
+from .limits import MAX_REVIEW_MS, to_limit
+from .pool import Disconnected, StockfishPool, TooBusy, parse_board, parse_moves
+
+
+def device_of(request: Request) -> str:
+    """The app's random install id, else the client address (all friends share one token)."""
+    device = request.headers.get("x-device", "").strip()[:64]
+    return device or (request.client.host if request.client else "")
+
+
+def is_background(request: Request) -> bool:
+    return request.headers.get("x-priority", "").strip().lower() == "background"
+
+
+class SearchRequest(BaseModel):
+    fen: str
+    skill: int = Field(20, ge=0, le=20)
+    depth: int | None = Field(None, ge=1, le=99)
+    movetimeMs: int | None = Field(None, ge=1)
+    nodes: int | None = Field(None, ge=1)
+    searchMoves: list[str] | None = None
+
+
+MAX_REVIEW_FENS = 300
+
+
+class ReviewRequest(BaseModel):
+    fens: list[str]
+    movetimeMs: int = Field(300, ge=1)
+
+
+def create_app(pool: StockfishPool | None = None, maia=None) -> FastAPI:
+    pool = pool or StockfishPool()
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        await pool.start()
+        try:
+            yield
+        finally:
+            await pool.close()
+
+    app = FastAPI(title="move-engine-server", lifespan=lifespan, docs_url=None, redoc_url=None)
+
+    @app.exception_handler(TooBusy)
+    async def busy(_: Request, __: TooBusy):
+        return JSONResponse({"error": "busy"}, status_code=429)
+
+    @app.exception_handler(Disconnected)
+    async def gone(_: Request, __: Disconnected):
+        return JSONResponse({"error": "client went away"}, status_code=499)
+
+    @app.get("/engine/health")
+    async def health():
+        return {"ok": True, "stockfish": pool.version, "maia3": getattr(maia, "name", None)}
+
+    @app.post("/engine/search")
+    async def search(req: SearchRequest, request: Request):
+        try:
+            board = parse_board(req.fen)
+            moves = parse_moves(board, req.searchMoves)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+        result = await pool.search(board, req.skill, to_limit(req.depth, req.movetimeMs, req.nodes), moves,
+                                   device=device_of(request), background=is_background(request),
+                                   disconnected=request.is_disconnected)
+        return result.json()
+
+    @app.post("/engine/review")
+    async def review(req: ReviewRequest, request: Request):
+        if not 1 <= len(req.fens) <= MAX_REVIEW_FENS:
+            raise HTTPException(400, f"send 1 to {MAX_REVIEW_FENS} positions")
+        boards = []
+        for i, fen in enumerate(req.fens):
+            try:
+                boards.append(parse_board(fen))
+            except ValueError as e:
+                raise HTTPException(400, f"position {i}: {e}") from None
+        limit = to_limit(None, min(req.movetimeMs, MAX_REVIEW_MS), None)
+        background = is_background(request)
+        async with pool.slot(device_of(request)):
+            results = await asyncio.gather(*(
+                pool.evaluate(board, limit, background, request.is_disconnected) for board in boards))
+        return {"evaluations": [r.json() for r in results]}
+
+    return app
