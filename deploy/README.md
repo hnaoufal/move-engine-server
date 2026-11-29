@@ -58,3 +58,15 @@ Every build keeps the previous image untagged: `podman images` shows it. Tag it 
 podman tag <previous-image-id> move-engine:latest
 systemctl --user restart move-engine
 ```
+
+## nc3 as deployed (2026-11-29)
+
+- User `move-engine`, repo in `~/move-engine-server`, unit in `~/.config/containers/systemd/`.
+- Caddy runs in Docker (stack `/opt/n8n-ollama`), so the unit there publishes on the Docker
+  bridge gateway instead of loopback: `PublishPort=172.18.0.1:8091:8080`. Caddy routes
+  `handle /engine/* { reverse_proxy 172.18.0.1:8091 }`.
+- Two tokens are accepted (owner and friends), read from `/opt/n8n-ollama/chess-tokens.env`
+  (root only, `env_file` of the Caddy service). Revoke the friends token by replacing its value
+  there and running `docker compose up -d caddy` in `/opt/n8n-ollama`.
+- Manage the service: `sudo -u move-engine XDG_RUNTIME_DIR=/run/user/$(id -u move-engine)
+  systemctl --user status move-engine` (run from a directory that user can read, e.g. `/tmp`).
