@@ -1,0 +1,32 @@
+# move-engine-server: Stockfish 19 + Maia-3 behind a small HTTP API (x86_64).
+# Build (on nc3): podman build -t move-engine -f deploy/Containerfile .
+FROM docker.io/library/python:3.13-slim
+
+ARG SF_URL=https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-linux-x86-64-universal.tar.gz
+ARG SF_SHA256=9defc0d4e55d49c65a6d042f3e571a39fcea499ade6dbe741b53b8c65e03611f
+
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && curl -fsSL "$SF_URL" -o /tmp/sf.tar.gz \
+    && echo "$SF_SHA256  /tmp/sf.tar.gz" | sha256sum -c - \
+    && tar xzf /tmp/sf.tar.gz -C /tmp \
+    && install -m 755 /tmp/stockfish/stockfish-linux-x86-64-universal /usr/local/bin/stockfish \
+    && mkdir -p /licenses && cp /tmp/stockfish/Copying.txt /licenses/stockfish-COPYING.txt \
+    && rm -rf /tmp/sf.tar.gz /tmp/stockfish
+
+COPY --from=ghcr.io/astral-sh/uv:0.13.9 /uv /usr/local/bin/uv
+WORKDIR /app
+COPY pyproject.toml uv.lock README.md LICENSE ./
+COPY src ./src
+COPY scripts ./scripts
+RUN uv sync --frozen --no-dev \
+    && .venv/bin/python -I scripts/fetch_model.py /models
+
+RUN useradd --system --uid 10001 engine
+USER engine
+ENV STOCKFISH_PATH=/usr/local/bin/stockfish \
+    MAIA3_MODEL=/models/maia3-5m.fp32.onnx \
+    ENGINE_WORKERS=4 \
+    PATH=/app/.venv/bin:$PATH
+EXPOSE 8080
+CMD ["uvicorn", "--factory", "engine_server.main:build_app", "--host", "0.0.0.0", "--port", "8080", "--no-access-log"]

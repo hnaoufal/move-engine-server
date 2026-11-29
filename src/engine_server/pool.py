@@ -49,11 +49,19 @@ class TooBusy(Exception):
     """The device already has MAX_PER_DEVICE requests in flight (HTTP 429)."""
 
 
+class EngineUnavailable(Exception):
+    """The worker's Stockfish died or stopped answering; it was replaced (HTTP 503)."""
+
+
 class Disconnected(Exception):
     """The client went away while its request waited for a worker."""
 
 
 MAX_PER_DEVICE = 3
+# Background requests leave one of the device's slots for its interactive ones.
+MAX_BACKGROUND_PER_DEVICE = MAX_PER_DEVICE - 1
+# A search that has not answered this long after its time limit is treated as hung.
+HANG_GRACE_SECONDS = 2.0
 POLL_SECONDS = 0.1
 
 Check = Callable[[], Awaitable[bool]]
@@ -81,15 +89,26 @@ class StockfishPool:
 
     async def start(self) -> None:
         for _ in range(self.size):
-            _, engine = await chess.engine.popen_uci(self.path)
-            await engine.configure({"Threads": 1, "Hash": 32})
+            engine = await self._spawn()
             self.engines.append(engine)
             self.free.append(engine)
         self.version = self.engines[0].id.get("name", "")
 
+    async def _spawn(self) -> chess.engine.UciProtocol:
+        _, engine = await chess.engine.popen_uci(self.path)
+        await engine.configure({"Threads": 1, "Hash": 32})
+        return engine
+
+    def alive(self) -> int:
+        """Workers whose Stockfish process is still running."""
+        return sum(1 for e in self.engines if e.returncode.done() is False)
+
     async def close(self) -> None:
         for engine in self.engines:
-            await engine.quit()
+            try:
+                await asyncio.wait_for(engine.quit(), 2)
+            except Exception:  # already dead or hung: make sure it is gone
+                _kill(engine)
         self.engines.clear()
 
     async def search(self, board: chess.Board, skill: int, limit: chess.engine.Limit,
@@ -97,7 +116,7 @@ class StockfishPool:
                      background: bool = False, disconnected: Check = _never) -> SearchResult:
         if (over := game_over(board)) is not None:
             return over
-        async with self.slot(device):
+        async with self.slot(device, background):
             return await self.run(board, skill, limit, search_moves, background, disconnected)
 
     async def evaluate(self, board: chess.Board, limit: chess.engine.Limit, background: bool,
@@ -107,17 +126,47 @@ class StockfishPool:
             return over
         return await self.run(board, 20, limit, None, background, disconnected)
 
-    def slot(self, device: str) -> "_Slot":
+    async def evaluate_all(self, boards: list[chess.Board], limit: chess.engine.Limit, background: bool,
+                           disconnected: Check = _never) -> list[SearchResult]:
+        """A whole game, at most size-1 positions at a time, so live searches of other devices
+        always find a worker soon (the caller holds the device slot)."""
+        gate = asyncio.Semaphore(max(1, self.size - 1))
+
+        async def one(board):
+            async with gate:
+                return await self.evaluate(board, limit, background, disconnected)
+
+        return list(await asyncio.gather(*(one(b) for b in boards)))
+
+    def slot(self, device: str, background: bool = False) -> "_Slot":
         """Admission for one request of `device` (a review is one request with many runs)."""
-        return _Slot(self, device)
+        return _Slot(self, device, background)
 
     async def run(self, board, skill, limit, search_moves, background, disconnected) -> SearchResult:
-        """One search on a worker, without device admission (the caller holds a slot)."""
+        """One search on a worker, without device admission (the caller holds a slot). A worker
+        whose Stockfish died or hung is replaced and the request gets EngineUnavailable."""
         engine = await self._acquire(background, disconnected)
         try:
-            return await self._run(engine, board, skill, limit, search_moves, disconnected)
+            async with asyncio.timeout((limit.time or 5.0) + HANG_GRACE_SECONDS):
+                result = await self._run(engine, board, skill, limit, search_moves, disconnected)
+        except (chess.engine.EngineTerminatedError, chess.engine.EngineError, TimeoutError):
+            engine = await self._replace(engine)
+            raise EngineUnavailable from None
         finally:
-            self._release(engine)
+            if engine is not None:
+                self._release(engine)
+        return result
+
+    async def _replace(self, dead) -> chess.engine.UciProtocol | None:
+        _kill(dead)
+        index = self.engines.index(dead)
+        try:
+            fresh = await self._spawn()
+        except Exception:
+            del self.engines[index]
+            return None
+        self.engines[index] = fresh
+        return fresh
 
     async def _acquire(self, background: bool, disconnected: Check) -> chess.engine.UciProtocol:
         if self.free and not self.waiting[False] and (background is False or not self.waiting[True]):
@@ -178,16 +227,24 @@ class StockfishPool:
         return SearchResult(move, white.score(), white.mate(), pv)
 
 
+def _kill(engine) -> None:
+    try:
+        engine.transport.kill()
+    except Exception:  # already gone
+        pass
+
+
 class _Slot:
-    def __init__(self, pool: StockfishPool, device: str):
+    def __init__(self, pool: StockfishPool, device: str, background: bool):
         self.pool, self.device = pool, device
+        self.cap = MAX_BACKGROUND_PER_DEVICE if background else MAX_PER_DEVICE
 
     async def __aenter__(self):
         pool = self.pool
         async with pool.admitted:
             try:
                 await asyncio.wait_for(
-                    pool.admitted.wait_for(lambda: pool.in_flight.get(self.device, 0) < MAX_PER_DEVICE),
+                    pool.admitted.wait_for(lambda: pool.in_flight.get(self.device, 0) < self.cap),
                     pool.slot_wait)
             except TimeoutError:
                 raise TooBusy from None
