@@ -9,7 +9,9 @@ ContainerName=move-engine
 PublishPort=127.0.0.1:8091:8080
 Environment=ENGINE_WORKERS=4
 PodmanArgs=--cpus=4 --memory=2g
-HealthCmd=python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/engine/health')"
+# Single quotes outside: Quadlet (Podman 5.4.2) drops a double quote at the end of the value, the command then fails with
+# "Unterminated quoted string" on every run, and HealthOnFailure=kill restarts a healthy container every 2 minutes.
+HealthCmd=python -c 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8080/engine/health")'
 HealthInterval=60s
 HealthOnFailure=kill
 
